@@ -444,6 +444,7 @@ def main() -> None:
         key="generation_mode",
     )
 
+    # --- Mixed-mode mix control only (cheap widget, no PDF scan here) ---
     figure_pct = int(st.session_state.get("mixed_figure_pct", 50))
     st.session_state["mixed_figure_pct"] = figure_pct
     if gen_mode == "Mixed":
@@ -456,9 +457,36 @@ def main() -> None:
             help="0% = all text-based, 100% = all figure-grounded.",
             key="mixed_figure_pct_widget",
         )
-        # Persist into a durable key so the value survives reruns even when the
-        # widget is not rendered (e.g. after switching modes).
         st.session_state["mixed_figure_pct"] = figure_pct
+
+    # --- Client setup ---
+    client: AnthropicClient | None = None
+    if settings.anthropic_api_key:
+        try:
+            client = AnthropicClient.from_api_key(
+                settings.anthropic_api_key, settings.model
+            )
+        except Exception as exc:
+            st.error(str(exc))
+            return
+    else:
+        st.info(
+            "No Anthropic API key available. You can still edit existing "
+            "questions and export, but generation and regeneration are disabled."
+        )
+
+    # --- Generate button in a stable container, BEFORE any heavy scan ---
+    generate_disabled = client is None or max_questions < 1
+    button_area = st.container()
+    with button_area:
+        if client is None:
+            st.caption("Generation disabled: no Anthropic API key available.")
+        generate_clicked = st.button(
+            "Generate MCQs", disabled=generate_disabled
+        )
+
+    # --- Mixed-mode availability preview AFTER the button (non-blocking placement) ---
+    if gen_mode == "Mixed":
         try:
             available_figures = len(
                 extract_figure_bundles(data, allowed_pages=selected_pages)
@@ -485,28 +513,6 @@ def main() -> None:
                 "Fewer captioned figures are available than requested; the "
                 "remainder was shifted to text-based questions."
             )
-
-    client: AnthropicClient | None = None
-    if settings.anthropic_api_key:
-        try:
-            client = AnthropicClient.from_api_key(
-                settings.anthropic_api_key, settings.model
-            )
-        except Exception as exc:
-            st.error(str(exc))
-            return
-    else:
-        st.info(
-            "No Anthropic API key available. You can still edit existing "
-            "questions and export, but generation and regeneration are disabled."
-        )
-
-    generate_disabled = client is None or max_questions < 1
-    if client is None:
-        st.caption("Generation disabled: no Anthropic API key available.")
-    generate_clicked = st.button(
-        "Generate MCQs", disabled=generate_disabled
-    )
     if generate_clicked and client is not None:
         file_id: str | None = None
         try:
