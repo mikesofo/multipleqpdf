@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+import pymupdf as fitz
 import pytest
 
+from conftest import _png_bytes
 from pdf2anki.schemas import MCQ, CoveragePlan, MCQBatch, TopicAllocation
 from pdf2anki.workflow import generate_mixed_deck, split_mixed_counts
 
@@ -135,3 +137,53 @@ def test_mixed_split_matches_requested_total_for_large_selection() -> None:
     for pct in (0, 25, 50, 75, 100):
         fig, text = split_mixed_counts(25, pct, available_figures=100)
         assert fig + text == 25
+
+
+def _large_pdf_with_figures(pages: int = 40) -> bytes:
+    """A >25-page PDF with captioned figures on pages 1 and 21 (two chapters)."""
+    doc = fitz.open()
+    png = _png_bytes(140, 140, (10, 120, 60))
+    for i in range(pages):
+        page = doc.new_page(width=400, height=900)
+        page.insert_text((20, 40), f"Page {i + 1} content")
+        if i in (0, 20):  # captioned figures past the 25-page split point
+            page.insert_image(fitz.Rect(20, 60, 180, 200), stream=png)
+            page.insert_text((20, 210), f"Figure {i + 1}. Specimen view.")
+    doc.set_toc([[1, "Alpha", 1], [1, "Beta", 21]])
+    return doc.tobytes()
+
+
+def test_mixed_large_pdf_with_figures_runs_both_generators() -> None:
+    """Regression for the large-PDF mixed submit path: the figure generator
+    must actually run, and text-based questions must stay image-free."""
+    pdf_bytes = _large_pdf_with_figures(pages=40)
+    client = _stub_client()
+
+    result = generate_mixed_deck(
+        client=client,
+        file_id="file_big",
+        pdf_bytes=pdf_bytes,
+        page_count=40,
+        total=10,
+        figure_pct=50,
+        allowed_pages=None,
+    )
+
+    # Exact global total preserved and not a no-op.
+    assert len(result.mcqs) == 10
+    assert client.text_calls > 0
+    # The previously-skipped figure path is exercised on a >25-page PDF.
+    assert client.figure_calls > 0
+    assert result.no_captioned_figures is False
+    # Image isolation holds for the text-based subset.
+    text = [m for m in result.mcqs if m.question_type == "text_based"]
+    assert all(
+        not m.image_required
+        and m.image_page is None
+        and m.image_crop is None
+        for m in text
+    )
+    # Figure-grounded questions carry image data.
+    fig = [m for m in result.mcqs if m.question_type == "figure_grounded"]
+    assert len(fig) + len(text) == 10
+    assert all(m.image_required for m in fig)
