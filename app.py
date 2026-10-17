@@ -485,8 +485,9 @@ def main() -> None:
             "Generate MCQs", disabled=generate_disabled
         )
 
-    # --- Mixed-mode availability preview AFTER the button (non-blocking placement) ---
-    if gen_mode == "Mixed":
+    # --- Mixed-mode availability preview (skipped on the submit rerun so the
+    # heavy figure scan never sits between the click and the handler). ---
+    if gen_mode == "Mixed" and not generate_clicked:
         try:
             available_figures = len(
                 extract_figure_bundles(data, allowed_pages=selected_pages)
@@ -514,6 +515,7 @@ def main() -> None:
                 "remainder was shifted to text-based questions."
             )
     if generate_clicked and client is not None:
+        status = st.status("Generation started…", expanded=True)
         file_id: str | None = None
         try:
             with st.spinner("Uploading PDF to Claude..."):
@@ -529,13 +531,20 @@ def main() -> None:
                         allowed_pages=selected_pages,
                     )
                 elif gen_mode == "Mixed":
+                    mixed_pct = int(
+                        st.session_state.get("mixed_figure_pct", figure_pct)
+                    )
+                    st.info(
+                        f"Starting mixed generation: up to {max_questions} "
+                        f"questions at {mixed_pct}% figure-grounded."
+                    )
                     result = generate_mixed_deck(
                         client=client,
                         file_id=file_id,
                         pdf_bytes=data,
                         page_count=pages,
                         total=max_questions,
-                        figure_pct=figure_pct,
+                        figure_pct=mixed_pct,
                         allowed_pages=selected_pages,
                     )
                 else:
@@ -570,7 +579,9 @@ def main() -> None:
             st.session_state["no_captioned_figures"] = result.no_captioned_figures
             st.session_state["pdf_hash"] = pdf_info.pdf_hash
             st.session_state.pop("apkg_bytes", None)
+            status.update(label="Generation complete", state="complete")
         except Exception as exc:  # pragma: no cover - UI path
+            status.update(label="Generation failed", state="error")
             st.error(f"Generation failed: {exc}")
             return
         finally:
