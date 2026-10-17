@@ -444,22 +444,33 @@ def main() -> None:
         key="generation_mode",
     )
 
-    figure_pct = 50
+    figure_pct = int(st.session_state.get("mixed_figure_pct", 50))
+    st.session_state["mixed_figure_pct"] = figure_pct
     if gen_mode == "Mixed":
         figure_pct = st.slider(
             "Figure-grounded mix",
             min_value=0,
             max_value=100,
-            value=50,
+            value=int(st.session_state.get("mixed_figure_pct", 50)),
             step=5,
             help="0% = all text-based, 100% = all figure-grounded.",
+            key="mixed_figure_pct_widget",
         )
-        available_figures = len(
-            extract_figure_bundles(data, allowed_pages=selected_pages)
-        )
+        # Persist into a durable key so the value survives reruns even when the
+        # widget is not rendered (e.g. after switching modes).
+        st.session_state["mixed_figure_pct"] = figure_pct
+        try:
+            available_figures = len(
+                extract_figure_bundles(data, allowed_pages=selected_pages)
+            )
+        except Exception as exc:  # never let a scan error hide the UI
+            available_figures = 0
+            st.warning(f"Could not scan for figures: {exc}")
         fig_n, text_n = split_mixed_counts(
             max_questions, figure_pct, available_figures
         )
+        st.session_state["mixed_fig_n"] = fig_n
+        st.session_state["mixed_text_n"] = text_n
         st.caption(
             f"Will generate {fig_n} figure-grounded and "
             f"{text_n} text-based questions."
@@ -490,7 +501,13 @@ def main() -> None:
             "questions and export, but generation and regeneration are disabled."
         )
 
-    if client is not None and st.button("Generate MCQs"):
+    generate_disabled = client is None or max_questions < 1
+    if client is None:
+        st.caption("Generation disabled: no Anthropic API key available.")
+    generate_clicked = st.button(
+        "Generate MCQs", disabled=generate_disabled
+    )
+    if generate_clicked and client is not None:
         file_id: str | None = None
         try:
             with st.spinner("Uploading PDF to Claude..."):
