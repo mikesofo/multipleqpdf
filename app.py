@@ -534,10 +534,6 @@ def main() -> None:
                     mixed_pct = int(
                         st.session_state.get("mixed_figure_pct", figure_pct)
                     )
-                    st.info(
-                        f"Starting mixed generation: up to {max_questions} "
-                        f"questions at {mixed_pct}% figure-grounded."
-                    )
                     result = generate_mixed_deck(
                         client=client,
                         file_id=file_id,
