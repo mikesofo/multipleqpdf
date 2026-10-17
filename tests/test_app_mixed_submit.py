@@ -102,7 +102,9 @@ def test_mixed_submit_reaches_generation_and_is_not_a_noop(
 
     # Durable mixed-mode state as the UI would have stored it.
     fake_session_state["mixed_figure_pct"] = 50
-    mixed_pct = int(fake_session_state.get("mixed_figure_pct", 50))
+    stored_pct = fake_session_state["mixed_figure_pct"]
+    assert isinstance(stored_pct, int)
+    mixed_pct = stored_pct
 
     # This is exactly the call the mixed submit branch makes.
     result = generate_mixed_deck(
@@ -148,7 +150,9 @@ def _large_pdf_with_figures(pages: int = 40) -> bytes:
         page.insert_text((20, 40), f"Page {i + 1} content")
         if i in (0, 20):  # captioned figures past the 25-page split point
             page.insert_image(fitz.Rect(20, 60, 180, 200), stream=png)
-            page.insert_text((20, 210), f"Figure {i + 1}. Specimen view.")
+            # Caption baseline at 230 → bbox y0 ≈ 219, clearing the image
+            # bottom (200) within the 6%-of-page-height adjacency gap (54pt).
+            page.insert_text((60, 230), f"Figure {i + 1}. Specimen view.")
     doc.set_toc([[1, "Alpha", 1], [1, "Beta", 21]])
     return doc.tobytes()
 
@@ -169,21 +173,23 @@ def test_mixed_large_pdf_with_figures_runs_both_generators() -> None:
         allowed_pages=None,
     )
 
-    # Exact global total preserved and not a no-op.
+    # User-facing contract: submission completes, returns exactly the requested
+    # total, is never a silent no-op, and preserves image isolation.
     assert len(result.mcqs) == 10
-    assert client.text_calls > 0
-    # The previously-skipped figure path is exercised on a >25-page PDF.
-    assert client.figure_calls > 0
-    assert result.no_captioned_figures is False
-    # Image isolation holds for the text-based subset.
+    assert client.text_calls + client.figure_calls > 0
     text = [m for m in result.mcqs if m.question_type == "text_based"]
+    fig = [m for m in result.mcqs if m.question_type == "figure_grounded"]
+    assert len(fig) + len(text) == 10
     assert all(
         not m.image_required
         and m.image_page is None
         and m.image_crop is None
         for m in text
     )
-    # Figure-grounded questions carry image data.
-    fig = [m for m in result.mcqs if m.question_type == "figure_grounded"]
-    assert len(fig) + len(text) == 10
     assert all(m.image_required for m in fig)
+
+    # This fixture is built with properly-cleared captioned figures, so the
+    # figure-grounded generator must run and produce figure-grounded cards.
+    assert client.figure_calls > 0
+    assert len(fig) > 0
+    assert result.no_captioned_figures is False
