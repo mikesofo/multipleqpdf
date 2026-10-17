@@ -422,7 +422,8 @@ def main() -> None:
         f"Selected content: {selected_page_count} page(s). "
         f"Recommended ~{rec_low}-{rec_high} questions; allowed max {dynamic_max}."
     )
-    default_total = min(max(rec_low, (rec_low + rec_high) // 2 or 1), dynamic_max)
+    # rec_high is the tier default; prefer it directly, clamped to the allowed max.
+    default_total = min(max(1, rec_high), dynamic_max)
     max_questions = st.slider(
         "Total questions (across all selected content)",
         min_value=1,

@@ -20,41 +20,42 @@ MAX_PDF_PAGES: int = 600
 # Absolute hard ceiling on generated questions to avoid runaway cost/output.
 # The effective per-upload cap is computed dynamically from selected pages.
 MAX_QUESTIONS: int = 300
-DEFAULT_MAX_QUESTIONS: int = 20
 
-# (max_selected_pages_inclusive, max_questions) tiers; last tier is the ceiling.
-_MAX_CAP_TABLE: tuple[tuple[int, int], ...] = (
-    (25, 20),
-    (50, 35),
-    (100, 60),
-    (200, 100),
-    (350, 150),
-    (500, 220),
+# (max_selected_pages_inclusive, default_questions, max_questions) tiers.
+_TIER_TABLE: tuple[tuple[int, int, int], ...] = (
+    (25, 10, 20),
+    (50, 15, 30),
+    (100, 20, 40),
 )
+# Tier applied when selected_pages exceeds the largest threshold above.
+_TIER_ABOVE: tuple[int, int] = (25, 50)
+
+
+def tier_for_pages(selected_pages: int) -> tuple[int, int]:
+    """Return (default_questions, max_questions) for a selected page count."""
+    pages = max(0, selected_pages)
+    for threshold, default_q, max_q in _TIER_TABLE:
+        if pages <= threshold:
+            return (default_q, max_q)
+    return _TIER_ABOVE
 
 
 def max_questions_for_pages(selected_pages: int) -> int:
     """Return the dynamic maximum question count for a selected page count."""
-    pages = max(0, selected_pages)
-    for threshold, cap in _MAX_CAP_TABLE:
-        if pages <= threshold:
-            return cap
-    return 300
+    return tier_for_pages(selected_pages)[1]
 
 
 def recommended_range_for_pages(selected_pages: int) -> tuple[int, int]:
     """Return a (low, high) recommended question range for a page count.
 
-    Low is ~1 question per 3 pages, high ~1 per 2 pages. The high value is the
-    raw recommendation and is not clamped to the table cap (the cap is applied
-    separately to the allowed maximum).
+    ``high`` is the tier default; ``low`` is ``ceil(default / 2)``.
     """
     pages = max(0, selected_pages)
     if pages == 0:
         return (0, 0)
-    low = math.ceil(pages / 3)
-    high = math.ceil(pages / 2)
-    return (low, high)
+    default_q, _ = tier_for_pages(pages)
+    low = math.ceil(default_q / 2)
+    return (low, default_q)
 
 
 # Questions generated per MCQ batch when the plan requires many questions.

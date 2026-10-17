@@ -7,6 +7,7 @@ import pytest
 from pdf2anki.config import (
     max_questions_for_pages,
     recommended_range_for_pages,
+    tier_for_pages,
 )
 
 
@@ -15,39 +16,47 @@ from pdf2anki.config import (
     [
         (1, 20),
         (25, 20),
-        (26, 35),
-        (50, 35),
-        (51, 60),
-        (100, 60),
-        (101, 100),
-        (200, 100),
-        (201, 150),
-        (350, 150),
-        (351, 220),
-        (500, 220),
-        (501, 300),
-        (2000, 300),
+        (26, 30),
+        (50, 30),
+        (51, 40),
+        (100, 40),
+        (101, 50),
+        (600, 50),
+        (2000, 50),
     ],
 )
 def test_max_questions_for_pages(pages: int, expected: int) -> None:
     assert max_questions_for_pages(pages) == expected
 
 
-def test_max_questions_allows_far_more_than_50_for_large_selection() -> None:
-    assert max_questions_for_pages(500) == 220
-    assert max_questions_for_pages(1000) == 300
-    assert max_questions_for_pages(500) > 50
+@pytest.mark.parametrize(
+    "pages,default,maximum",
+    [
+        (1, 10, 20),
+        (25, 10, 20),
+        (26, 15, 30),
+        (50, 15, 30),
+        (51, 20, 40),
+        (100, 20, 40),
+        (101, 25, 50),
+        (600, 25, 50),
+    ],
+)
+def test_tier_for_pages(pages: int, default: int, maximum: int) -> None:
+    assert tier_for_pages(pages) == (default, maximum)
 
 
 @pytest.mark.parametrize(
     "pages,low,high",
     [
-        (50, 17, 25),
-        (200, 67, 100),
-        (500, 167, 250),
+        (25, 5, 10),
+        (50, 8, 15),
+        (100, 10, 20),
+        (200, 13, 25),
+        (600, 13, 25),
     ],
 )
-def test_recommended_range_matches_examples(
+def test_recommended_range_matches_tiers(
     pages: int, low: int, high: int
 ) -> None:
     assert recommended_range_for_pages(pages) == (low, high)
