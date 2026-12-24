@@ -7,6 +7,7 @@ from typing import Literal
 
 import streamlit as st
 
+from pdf2anki import key_store
 from pdf2anki.anki_export import OPTION_LABELS, export_apkg_bytes
 from pdf2anki.anthropic_client import AnthropicClient
 from pdf2anki.config import (
@@ -23,6 +24,7 @@ from pdf2anki.config import (
     max_questions_for_pages,
     model_id_for_choice,
     recommended_range_for_pages,
+    resolve_key,
 )
 from pdf2anki.gemini_client import GeminiClient
 from pdf2anki.llm_client import QuizClient
@@ -343,6 +345,52 @@ def _render_editor(
     return all_valid
 
 
+def _key_caption(provider: str, typed: str | None, saved: str | None) -> str:
+    """Describe where the key comes from without showing it."""
+    _, source = resolve_key(provider, typed, saved)
+    if source == "typed":
+        if saved and typed is not None and typed.strip() == saved:
+            return f"Key: remembered ({key_store.mask(saved)})"
+        return "Key: typed, not saved"
+    if source.startswith("env:"):
+        env_name = source.split(":", 1)[1]
+        caption = f"Key: from {env_name}"
+        if saved:
+            caption += (
+                f" (the remembered key is not used while {env_name} is set)"
+            )
+        return caption
+    if source == "saved":
+        return f"Key: remembered ({key_store.mask(saved)})"
+    return "No key"
+
+
+def _render_key_controls(
+    provider: str,
+    typed: str,
+    saved_keys: dict[str, str | None],
+    keyring_available: bool,
+) -> None:
+    """Render Remember/Forget buttons and the key-source caption."""
+    saved = saved_keys.get(provider)
+    typed_clean = typed.strip() if typed else ""
+    if keyring_available and typed_clean and typed_clean != saved:
+        if st.button("Remember this key", key=f"remember_{provider}"):
+            try:
+                key_store.save_key(provider, typed_clean)
+            except key_store.KeyStoreError as exc:
+                st.error(str(exc))
+            else:
+                saved_keys[provider] = typed_clean
+                st.success("Saved in the system keyring.")
+    if saved and keyring_available:
+        if st.button("Forget saved key", key=f"forget_{provider}"):
+            key_store.forget_key(provider)
+            saved_keys[provider] = None
+            st.success("Forgot the saved key.")
+    st.caption(_key_caption(provider, typed, saved_keys.get(provider)))
+
+
 def build_client(settings: Settings) -> QuizClient | None:
     """Create a QuizClient for the selected provider, or None if no key is set."""
     if settings.provider == "gemini":
@@ -358,6 +406,13 @@ def main() -> None:
     st.set_page_config(page_title="PDF to Anki MCQ", page_icon="📚")
     st.title("PDF → Anki MCQ Generator")
     st.caption("Upload a PDF, review & edit MCQs, and export an Anki .apkg deck.")
+
+    if "keyring_status" not in st.session_state:
+        st.session_state["keyring_status"] = key_store.keyring_status()
+    if "saved_keys" not in st.session_state:
+        st.session_state["saved_keys"] = key_store.load_all()
+    keyring_status = st.session_state["keyring_status"]
+    saved_keys: dict[str, str | None] = st.session_state["saved_keys"]
 
     provider_label = st.radio(
         "Provider",
@@ -384,7 +439,13 @@ def main() -> None:
             "Anthropic API key (optional if set in environment)",
             type="password",
             key="anthropic_api_key_input",
-            help="Read from ANTHROPIC_API_KEY if left blank.",
+            help="If blank, uses ANTHROPIC_API_KEY or a remembered key.",
+        )
+        _render_key_controls(
+            "claude",
+            anthropic_key_input,
+            saved_keys,
+            keyring_status.available,
         )
 
     with col_gemini:
@@ -400,7 +461,23 @@ def main() -> None:
             "Google API key (optional if set in environment)",
             type="password",
             key="gemini_api_key_input",
-            help="Read from GEMINI_API_KEY or GOOGLE_API_KEY if left blank.",
+            help=(
+                "If blank, uses GEMINI_API_KEY or GOOGLE_API_KEY, or a "
+                "remembered key."
+            ),
+        )
+        _render_key_controls(
+            "gemini",
+            gemini_key_input,
+            saved_keys,
+            keyring_status.available,
+        )
+
+    if not keyring_status.available:
+        st.caption(
+            "Keys can't be remembered on this computer: no system keyring "
+            f"found (backend: {keyring_status.backend}). Type them each "
+            "session or put them in `.env`."
         )
 
     if provider == "gemini":
@@ -424,6 +501,8 @@ def main() -> None:
         anthropic_key_input or None,
         provider=provider,
         gemini_api_key_override=gemini_key_input or None,
+        anthropic_saved_key=saved_keys.get("claude"),
+        gemini_saved_key=saved_keys.get("gemini"),
     )
     settings = replace(base_settings, model=selected_model_id)
 
