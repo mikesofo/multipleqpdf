@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pdf2anki-mcq"
-version = "0.1.0"
+version = "1.0.0"
 description = "Generate Anki MCQ decks from PDFs using Claude"
 readme = "README.md"
 requires-python = ">=3.10"
