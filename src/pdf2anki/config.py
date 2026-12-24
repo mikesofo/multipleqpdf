@@ -133,18 +133,48 @@ class Settings:
     gemini_api_key: str | None = None
 
 
-def get_api_key(override: str | None = None) -> str | None:
-    """Return the Anthropic API key from an override or the environment."""
-    if override:
-        return override
-    return os.environ.get("ANTHROPIC_API_KEY")
+_ENV_KEY_NAMES: dict[str, tuple[str, ...]] = {
+    "claude": ("ANTHROPIC_API_KEY",),
+    "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+}
 
 
-def get_gemini_api_key(override: str | None = None) -> str | None:
-    """Return the Gemini API key from an override, GEMINI_API_KEY, or GOOGLE_API_KEY."""
-    if override:
-        return override
-    return os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+def resolve_key(
+    provider: str,
+    typed: str | None,
+    saved: str | None,
+) -> tuple[str | None, str]:
+    """Resolve a key from the first of: typed field, environment, saved key.
+
+    Returns the key and its source: "typed", "env:<NAME>", "saved" or "none".
+    """
+    try:
+        env_names = _ENV_KEY_NAMES[provider]
+    except KeyError:
+        raise ValueError(f"Unknown provider: {provider!r}") from None
+    if typed and typed.strip():
+        return typed, "typed"
+    for name in env_names:
+        value = os.environ.get(name)
+        if value and value.strip():
+            return value, f"env:{name}"
+    if saved and saved.strip():
+        return saved, "saved"
+    return None, "none"
+
+
+def get_api_key(
+    override: str | None = None, saved: str | None = None
+) -> str | None:
+    """Return the Anthropic API key from an override, environment or saved key."""
+    return resolve_key("claude", override, saved)[0]
+
+
+def get_gemini_api_key(
+    override: str | None = None, saved: str | None = None
+) -> str | None:
+    """Return the Gemini API key from an override, environment or saved key."""
+    return resolve_key("gemini", override, saved)[0]
 
 
 def load_settings(
@@ -152,6 +182,8 @@ def load_settings(
     *,
     provider: Literal["claude", "gemini"] = "claude",
     gemini_api_key_override: str | None = None,
+    anthropic_saved_key: str | None = None,
+    gemini_saved_key: str | None = None,
 ) -> Settings:
     """Build a Settings object, preferring explicit overrides for the keys."""
     default_model = (
@@ -160,8 +192,8 @@ def load_settings(
         else MODEL_CHOICES[DEFAULT_MODEL_CHOICE][0]
     )
     return Settings(
-        anthropic_api_key=get_api_key(api_key_override),
+        anthropic_api_key=get_api_key(api_key_override, anthropic_saved_key),
         model=default_model,
         provider=provider,
-        gemini_api_key=get_gemini_api_key(gemini_api_key_override),
+        gemini_api_key=get_gemini_api_key(gemini_api_key_override, gemini_saved_key),
     )
