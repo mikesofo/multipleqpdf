@@ -26,7 +26,6 @@ MIN_IMAGE_AREA_FRAC: float = 0.02
 CAPTION_DISTANCE_BONUS: float = 0.15
 # An uncaptioned candidate must be quite close to the anchor to be accepted.
 MAX_UNCAPTIONED_DISTANCE_FRAC: float = 0.18
-CAPTION_PATTERN = r"(?i)\b(fig(?:ure)?\.?|plate|table|scheme)\b"
 # Minimum Jaccard token overlap for a caption-similarity (Tier 2) match.
 CAPTION_SIM_THRESHOLD: float = 0.25
 # When several captions compete, a candidate whose shared salient fraction is
@@ -337,8 +336,13 @@ def _candidate_image_rects(
     prect = page.rect
     page_area = float(prect.width * prect.height)
     candidates: list[fitz.Rect] = []
+    seen_xrefs: set[int] = set()
     for img in page.get_images(full=True):
         xref = img[0]
+        # get_image_rects already returns every placement of this image.
+        if xref in seen_xrefs:
+            continue
+        seen_xrefs.add(xref)
         try:
             info = doc.extract_image(xref)
         except Exception:
@@ -385,45 +389,6 @@ def _rect_distance(a: fitz.Rect, b: fitz.Rect) -> float:
     return float((dx * dx + dy * dy) ** 0.5)
 
 
-def _caption_rects(page: fitz.Page) -> list[fitz.Rect]:
-    """Return bounding rects of lines whose text looks like a figure caption."""
-    rects: list[fitz.Rect] = []
-    try:
-        data = page.get_text("dict")
-    except Exception:
-        return rects
-    for block in data.get("blocks", []):
-        for line in block.get("lines", []):
-            text = "".join(
-                span.get("text", "") for span in line.get("spans", [])
-            )
-            if re.search(CAPTION_PATTERN, text):
-                bbox = line.get("bbox")
-                if bbox:
-                    rects.append(fitz.Rect(bbox))
-    return rects
-
-
-def _has_adjacent_caption(
-    image_rect: fitz.Rect,
-    caption_rects: list[fitz.Rect],
-    page_rect: fitz.Rect,
-) -> bool:
-    """True if a caption line sits just above or below the image, horizontally overlapping."""
-    if not caption_rects:
-        return False
-    gap = 0.06 * page_rect.height  # captions typically hug the figure
-    for cap in caption_rects:
-        horiz_overlap = min(image_rect.x1, cap.x1) - max(image_rect.x0, cap.x0)
-        if horiz_overlap <= 0:
-            continue
-        below = 0 <= (cap.y0 - image_rect.y1) <= gap
-        above = 0 <= (image_rect.y0 - cap.y1) <= gap
-        if below or above:
-            return True
-    return False
-
-
 def _normalize_figure_refs(text: str) -> set[str]:
     """Extract normalized figure labels from free text.
 
@@ -457,44 +422,117 @@ def _caption_similarity(a: str, b: str) -> float:
     return inter / union if union else 0.0
 
 
-def _nearest_caption_for_image(
-    image_rect: fitz.Rect,
-    caption_rects: list[fitz.Rect],
-    caption_texts: list[str],
-    page_rect: fitz.Rect,
-) -> str:
-    """Return the text of a caption line adjacent to the image, or ""."""
-    gap = 0.06 * page_rect.height
-    for cap_rect, cap_text in zip(caption_rects, caption_texts, strict=True):
-        horiz = min(image_rect.x1, cap_rect.x1) - max(image_rect.x0, cap_rect.x0)
-        if horiz <= 0:
-            continue
-        below = 0 <= (cap_rect.y0 - image_rect.y1) <= gap
-        above = 0 <= (image_rect.y0 - cap_rect.y1) <= gap
-        if below or above:
-            return cap_text
-    return ""
+# A caption block starts with a label and a number: "Figure 3", "FIG. 2A",
+# "Figs. 1", "Plate 4", "Scheme 2.1", "Table 1". Lines that only mention a
+# figure inside a sentence ("... (Fig. 13).") never match.
+CAPTION_START_PATTERN = re.compile(
+    r"(?i)^\s*(fig(?:ure)?s?\.?|plate|scheme|table)\s*(\d+[a-z]?(?:\.\d+)*)"
+)
+# Max gap between an image and its caption: above/below as a fraction of page
+# height, beside (left/right) as a fraction of page width.
+CAPTION_GAP_V_FRAC: float = 0.06
+CAPTION_GAP_H_FRAC: float = 0.06
 
 
-def _caption_lines(page: fitz.Page) -> tuple[list[fitz.Rect], list[str]]:
-    """Return (rects, texts) for caption-like lines on the page."""
-    rects: list[fitz.Rect] = []
-    texts: list[str] = []
+@dataclass(frozen=True)
+class CaptionBlock:
+    """A text block that starts with a figure/table label."""
+
+    rect: fitz.Rect
+    text: str  # whole block, lines joined, hyphenation repaired
+    figure_label: str  # "figure 3" for Fig/Figure captions, else ""
+
+
+def _join_block_lines(lines: list[str]) -> str:
+    """Join block lines with spaces, re-joining words hyphenated at a line end."""
+    text = ""
+    for line in lines:
+        if text.endswith("-") and line[:1].islower():
+            text = text[:-1] + line
+        else:
+            text = f"{text} {line}".strip()
+    return text
+
+
+def _caption_blocks(page: fitz.Page) -> list[CaptionBlock]:
+    """Return text blocks on the page that start with a caption label."""
+    out: list[CaptionBlock] = []
     try:
         data = page.get_text("dict")
     except Exception:
-        return rects, texts
+        return out
     for block in data.get("blocks", []):
-        for line in block.get("lines", []):
-            text = "".join(
-                span.get("text", "") for span in line.get("spans", [])
-            )
-            if re.search(CAPTION_PATTERN, text):
-                bbox = line.get("bbox")
-                if bbox:
-                    rects.append(fitz.Rect(bbox))
-                    texts.append(text.strip())
-    return rects, texts
+        if block.get("type", 0) != 0:
+            continue
+        lines = [
+            "".join(span.get("text", "") for span in line.get("spans", [])).strip()
+            for line in block.get("lines", [])
+        ]
+        lines = [ln for ln in lines if ln]
+        if not lines:
+            continue
+        text = _join_block_lines(lines)
+        m = CAPTION_START_PATTERN.match(text)
+        if not m:
+            continue
+        kind = m.group(1).lower()
+        label = f"figure {m.group(2).lower()}" if kind.startswith("fig") else ""
+        out.append(CaptionBlock(fitz.Rect(block["bbox"]), text, label))
+    return out
+
+
+def _caption_gap(
+    image_rect: fitz.Rect, cap: fitz.Rect, page_rect: fitz.Rect
+) -> float | None:
+    """Gap between image and caption if they pair (above/below/beside), else None."""
+    horiz = min(image_rect.x1, cap.x1) - max(image_rect.x0, cap.x0)
+    vert = min(image_rect.y1, cap.y1) - max(image_rect.y0, cap.y0)
+    if horiz > 0:
+        if cap.y0 >= image_rect.y1:
+            gap = cap.y0 - image_rect.y1
+        elif image_rect.y0 >= cap.y1:
+            gap = image_rect.y0 - cap.y1
+        else:
+            return None
+        return gap if gap <= CAPTION_GAP_V_FRAC * page_rect.height else None
+    if vert > 0.5 * min(cap.height, image_rect.height):
+        if cap.x0 >= image_rect.x1:
+            gap = cap.x0 - image_rect.x1
+        elif image_rect.x0 >= cap.x1:
+            gap = image_rect.x0 - cap.x1
+        else:
+            return None
+        return gap if gap <= CAPTION_GAP_H_FRAC * page_rect.width else None
+    return None
+
+
+def _match_captions(
+    images: list[fitz.Rect], captions: list[CaptionBlock], page_rect: fitz.Rect
+) -> dict[int, CaptionBlock]:
+    """Pair images with captions one to one, nearest pairs first."""
+    pairs: list[tuple[float, int, int]] = []
+    for i, img in enumerate(images):
+        for c, cap in enumerate(captions):
+            gap = _caption_gap(img, cap.rect, page_rect)
+            if gap is not None:
+                pairs.append((gap, i, c))
+    pairs.sort()
+    result: dict[int, CaptionBlock] = {}
+    used: set[int] = set()
+    for _gap, i, c in pairs:
+        if i in result or c in used:
+            continue
+        result[i] = captions[c]
+        used.add(c)
+    return result
+
+
+def _page_captions(
+    doc: fitz.Document, page: fitz.Page, min_dim: int = MIN_IMAGE_DIMENSION
+) -> tuple[list[fitz.Rect], dict[int, CaptionBlock]]:
+    """Candidate image rects on a page and their matched caption blocks."""
+    images = _candidate_image_rects(doc, page, min_dim=min_dim)
+    return images, _match_captions(images, _caption_blocks(page), page.rect)
 
 
 def extract_figure_metadata(
@@ -509,13 +547,12 @@ def extract_figure_metadata(
                 f"Page {page_number_1based} out of range (1-{doc.page_count})."
             )
         page = doc[page_number_1based - 1]
-        prect = page.rect
-        cap_rects, cap_texts = _caption_lines(page)
+        images, matched = _page_captions(doc, page, min_dim=min_dim)
         metas: list[FigureMeta] = []
-        for r in _candidate_image_rects(doc, page, min_dim=min_dim):
-            caption = _nearest_caption_for_image(r, cap_rects, cap_texts, prect)
-            labels = _normalize_figure_refs(caption)
-            label = sorted(labels)[0] if labels else ""
+        for i, r in enumerate(images):
+            cap = matched.get(i)
+            caption = cap.text if cap else ""
+            label = cap.figure_label if cap else ""
             metas.append(
                 FigureMeta(
                     figure_label=label,
@@ -528,7 +565,7 @@ def extract_figure_metadata(
 
 
 def _nearby_text_for_image(
-    page: fitz.Page, image_rect: fitz.Rect, caption_text: str
+    page: fitz.Page, image_rect: fitz.Rect, caption_rect: fitz.Rect | None
 ) -> str:
     """Gather text blocks within a vertical band around the image."""
     band = 0.25 * page.rect.height
@@ -545,7 +582,7 @@ def _nearby_text_for_image(
         bx0, by0, bx1, by1, text = b[0], b[1], b[2], b[3], str(b[4]).strip()
         if not text:
             continue
-        if caption_text and caption_text in text:
+        if caption_rect is not None and fitz.Rect(b[:4]).intersects(caption_rect):
             continue
         if by1 >= y_min and by0 <= y_max and bx1 > bx0:
             clean = " ".join(text.split())
@@ -596,21 +633,17 @@ def extract_figure_bundles(
                 continue
             page = doc[p_idx]
             prect = page.rect
-            cap_rects, cap_texts = _caption_lines(page)
-            if not cap_rects:
-                continue
+            images, matched = _page_captions(doc, page, min_dim=min_dim)
             img_idx = 0
-            for r in _candidate_image_rects(doc, page, min_dim=min_dim):
-                caption = _nearest_caption_for_image(
-                    r, cap_rects, cap_texts, prect
-                )
-                if not caption:
+            for i, r in enumerate(images):
+                cap = matched.get(i)
+                if cap is None:
                     continue
                 img_idx += 1
-                labels = _normalize_figure_refs(caption)
-                label = sorted(labels)[0] if labels else ""
+                caption = cap.text
+                label = cap.figure_label
                 crop = _rect_to_crop(r, prect, margin)
-                nearby = _nearby_text_for_image(page, r, caption)
+                nearby = _nearby_text_for_image(page, r, cap.rect)
                 references = _collect_label_references(doc, label)
                 fig_id = f"fig_p{page_num}_{img_idx}"
                 bundles.append(
@@ -787,13 +820,13 @@ def best_image_crop_for_text(
         if diag <= 0:
             return None
 
-        caption_rects = _caption_rects(page)
+        matched = _match_captions(candidates, _caption_blocks(page), prect)
 
         best_rect: fitz.Rect | None = None
         best_key: tuple[float, float] | None = None
-        for r in candidates:
+        for idx, r in enumerate(candidates):
             norm_dist = _rect_distance(text_rect, r) / diag
-            captioned = _has_adjacent_caption(r, caption_rects, prect)
+            captioned = idx in matched
             # Uncaptioned candidates must be clearly close to the anchor.
             dist_limit = (
                 max_distance_frac
@@ -929,8 +962,7 @@ def select_image_crop(
         page = doc[page_number_1based - 1]
         candidates = _candidate_image_rects(doc, page, min_dim=min_dim)
         if len(candidates) == 1:
-            caption_rects = _caption_rects(page)
-            if _has_adjacent_caption(candidates[0], caption_rects, page.rect):
+            if _match_captions(candidates, _caption_blocks(page), page.rect):
                 return _rect_to_crop(candidates[0], page.rect, margin)
     return None
 

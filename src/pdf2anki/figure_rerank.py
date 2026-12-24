@@ -8,10 +8,7 @@ import pymupdf as fitz
 
 from .pdf_media import (
     MIN_IMAGE_DIMENSION,
-    _candidate_image_rects,
-    _caption_lines,
-    _nearest_caption_for_image,
-    _normalize_figure_refs,
+    _page_captions,
     _rect_to_crop,
 )
 from .schemas import FigureRerankResult, ImageCrop
@@ -41,15 +38,12 @@ def build_candidates(
         if page_number_1based < 1 or page_number_1based > doc.page_count:
             return []
         page = doc[page_number_1based - 1]
-        prect = page.rect
-        cap_rects, cap_texts = _caption_lines(page)
+        images, matched = _page_captions(doc, page, min_dim=min_dim)
         candidates: list[dict[str, object]] = []
-        for i, rect in enumerate(
-            _candidate_image_rects(doc, page, min_dim=min_dim)
-        ):
-            caption = _nearest_caption_for_image(rect, cap_rects, cap_texts, prect)
-            labels = _normalize_figure_refs(caption)
-            label = sorted(labels)[0] if labels else ""
+        for i, rect in enumerate(images):
+            cap = matched.get(i)
+            caption = cap.text if cap else ""
+            label = cap.figure_label if cap else ""
             candidates.append(
                 {
                     "candidate_id": f"c{i + 1}",
