@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass
+from typing import Literal
 
 try:
     from dotenv import load_dotenv
@@ -83,6 +84,29 @@ def model_id_for_choice(choice: str) -> str:
     return entry[0]
 
 
+GEMINI_MODEL_CHOICES: dict[str, tuple[str, str]] = {
+    "Carbon": ("gemini-4-carbon", "strongest reasoning"),
+    "Neon": ("gemini-4-neon", "balanced default"),
+    "Hydrogen": ("gemini-4-hydrogen", "fast and efficient"),
+    "Helium": ("gemini-helium", "fast, high volume"),
+    "Flash-Lite": ("gemini-3.5-flash-lite", "cheapest"),
+}
+
+DEFAULT_GEMINI_MODEL_CHOICE: str = "Neon"
+
+
+def gemini_model_id_for_choice(choice: str) -> str:
+    """Map a friendly model-family name to its Gemini API model id.
+
+    Falls back to the default (Neon) choice for unknown names.
+    """
+    entry = (
+        GEMINI_MODEL_CHOICES.get(choice)
+        or GEMINI_MODEL_CHOICES[DEFAULT_GEMINI_MODEL_CHOICE]
+    )
+    return entry[0]
+
+
 SUPPORTED_MODELS: tuple[str, ...] = (
     "claude-haiku-5-5",
     "claude-sonnet-5-5",
@@ -105,6 +129,8 @@ class Settings:
     max_pdf_bytes: int = MAX_PDF_BYTES
     max_pdf_pages: int = MAX_PDF_PAGES
     max_questions: int = MAX_QUESTIONS
+    provider: Literal["claude", "gemini"] = "claude"
+    gemini_api_key: str | None = None
 
 
 def get_api_key(override: str | None = None) -> str | None:
@@ -114,6 +140,28 @@ def get_api_key(override: str | None = None) -> str | None:
     return os.environ.get("ANTHROPIC_API_KEY")
 
 
-def load_settings(api_key_override: str | None = None) -> Settings:
-    """Build a Settings object, preferring an explicit override for the key."""
-    return Settings(anthropic_api_key=get_api_key(api_key_override))
+def get_gemini_api_key(override: str | None = None) -> str | None:
+    """Return the Gemini API key from an override, GEMINI_API_KEY, or GOOGLE_API_KEY."""
+    if override:
+        return override
+    return os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+
+
+def load_settings(
+    api_key_override: str | None = None,
+    *,
+    provider: Literal["claude", "gemini"] = "claude",
+    gemini_api_key_override: str | None = None,
+) -> Settings:
+    """Build a Settings object, preferring explicit overrides for the keys."""
+    default_model = (
+        GEMINI_MODEL_CHOICES[DEFAULT_GEMINI_MODEL_CHOICE][0]
+        if provider == "gemini"
+        else MODEL_CHOICES[DEFAULT_MODEL_CHOICE][0]
+    )
+    return Settings(
+        anthropic_api_key=get_api_key(api_key_override),
+        model=default_model,
+        provider=provider,
+        gemini_api_key=get_gemini_api_key(gemini_api_key_override),
+    )

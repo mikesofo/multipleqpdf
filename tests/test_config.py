@@ -5,6 +5,9 @@ from __future__ import annotations
 import pytest
 
 from pdf2anki.config import (
+    Settings,
+    get_gemini_api_key,
+    load_settings,
     max_questions_for_pages,
     recommended_range_for_pages,
     tier_for_pages,
@@ -64,3 +67,19 @@ def test_recommended_range_matches_tiers(
 
 def test_recommended_range_zero_pages() -> None:
     assert recommended_range_for_pages(0) == (0, 0)
+
+
+def test_settings_default_provider_is_claude() -> None:
+    assert Settings().provider == "claude"
+    assert load_settings().provider == "claude"
+
+
+def test_get_gemini_api_key_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "from-gemini-env")
+    monkeypatch.setenv("GOOGLE_API_KEY", "from-google-env")
+    assert get_gemini_api_key("from-override") == "from-override"
+    assert get_gemini_api_key(None) == "from-gemini-env"
+    monkeypatch.delenv("GEMINI_API_KEY")
+    assert get_gemini_api_key(None) == "from-google-env"
+    monkeypatch.delenv("GOOGLE_API_KEY")
+    assert get_gemini_api_key(None) is None

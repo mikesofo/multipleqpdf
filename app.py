@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Literal
 
 import streamlit as st
 
@@ -10,15 +11,20 @@ from pdf2anki.anki_export import OPTION_LABELS, export_apkg_bytes
 from pdf2anki.anthropic_client import AnthropicClient
 from pdf2anki.config import (
     ACCEPTED_MIME_TYPE,
+    DEFAULT_GEMINI_MODEL_CHOICE,
     DEFAULT_MODEL_CHOICE,
+    GEMINI_MODEL_CHOICES,
     MAX_PDF_BYTES,
     MAX_PDF_PAGES,
     MODEL_CHOICES,
+    Settings,
+    gemini_model_id_for_choice,
     load_settings,
     max_questions_for_pages,
     model_id_for_choice,
     recommended_range_for_pages,
 )
+from pdf2anki.gemini_client import GeminiClient
 from pdf2anki.llm_client import QuizClient
 from pdf2anki.pdf_media import (
     PDFValidationError,
@@ -337,38 +343,97 @@ def _render_editor(
     return all_valid
 
 
+def build_client(settings: Settings) -> QuizClient | None:
+    """Create a QuizClient for the selected provider, or None if no key is set."""
+    if settings.provider == "gemini":
+        if not settings.gemini_api_key:
+            return None
+        return GeminiClient.from_api_key(settings.gemini_api_key, settings.model)
+    if not settings.anthropic_api_key:
+        return None
+    return AnthropicClient.from_api_key(settings.anthropic_api_key, settings.model)
+
+
 def main() -> None:
     st.set_page_config(page_title="PDF to Anki MCQ", page_icon="📚")
     st.title("PDF → Anki MCQ Generator")
     st.caption("Upload a PDF, review & edit MCQs, and export an Anki .apkg deck.")
 
-    st.warning(
-        "Remove patient identifiers from clinical PDFs before uploading. "
-        "Uploaded files are deleted from Anthropic after generation."
+    provider_label = st.radio(
+        "Provider",
+        options=["Claude", "Gemini"],
+        index=0,
+        horizontal=True,
+        key="provider",
+    )
+    provider: Literal["claude", "gemini"] = (
+        "gemini" if provider_label == "Gemini" else "claude"
     )
 
-    api_key_input = st.text_input(
-        "Anthropic API key (optional if set in environment)",
-        type="password",
-        help="Read from ANTHROPIC_API_KEY if left blank.",
-    )
+    col_claude, col_gemini = st.columns(2)
+    with col_claude:
+        choice_names = list(MODEL_CHOICES.keys())
+        model_choice = st.selectbox(
+            "Claude model",
+            options=choice_names,
+            index=choice_names.index(DEFAULT_MODEL_CHOICE),
+            key="model_choice",
+            format_func=lambda name: f"{name} — {MODEL_CHOICES[name][1]}",
+        )
+        anthropic_key_input = st.text_input(
+            "Anthropic API key (optional if set in environment)",
+            type="password",
+            key="anthropic_api_key_input",
+            help="Read from ANTHROPIC_API_KEY if left blank.",
+        )
 
-    choice_names = list(MODEL_CHOICES.keys())
-    model_choice = st.selectbox(
-        "Claude model",
-        options=choice_names,
-        index=choice_names.index(DEFAULT_MODEL_CHOICE),
-        key="model_choice",
-        format_func=lambda name: f"{name} — {MODEL_CHOICES[name][1]}",
-    )
-    selected_model_id = model_id_for_choice(str(model_choice or DEFAULT_MODEL_CHOICE))
-    st.caption(f"Using model: {selected_model_id}")
+    with col_gemini:
+        gemini_choice_names = list(GEMINI_MODEL_CHOICES.keys())
+        gemini_model_choice = st.selectbox(
+            "Gemini model",
+            options=gemini_choice_names,
+            index=gemini_choice_names.index(DEFAULT_GEMINI_MODEL_CHOICE),
+            key="gemini_model_choice",
+            format_func=lambda name: f"{name} — {GEMINI_MODEL_CHOICES[name][1]}",
+        )
+        gemini_key_input = st.text_input(
+            "Google API key (optional if set in environment)",
+            type="password",
+            key="gemini_api_key_input",
+            help="Read from GEMINI_API_KEY or GOOGLE_API_KEY if left blank.",
+        )
 
-    base_settings = load_settings(api_key_input or None)
+    if provider == "gemini":
+        selected_model_id = gemini_model_id_for_choice(
+            str(gemini_model_choice or DEFAULT_GEMINI_MODEL_CHOICE)
+        )
+        provider_name = "Gemini"
+        remote_host = "Google"
+        key_label = "Google"
+    else:
+        selected_model_id = model_id_for_choice(
+            str(model_choice or DEFAULT_MODEL_CHOICE)
+        )
+        provider_name = "Claude"
+        remote_host = "Anthropic"
+        key_label = "Anthropic"
+
+    st.caption(f"Using: {provider_name} · {selected_model_id}")
+
+    base_settings = load_settings(
+        anthropic_key_input or None,
+        provider=provider,
+        gemini_api_key_override=gemini_key_input or None,
+    )
     settings = replace(base_settings, model=selected_model_id)
 
+    st.warning(
+        "Remove patient identifiers from clinical PDFs before uploading. "
+        f"Uploaded files are deleted from {remote_host} after generation."
+    )
+
     retain_remote = st.checkbox(
-        "Temporarily retain the uploaded file on Anthropic (not recommended)",
+        f"Temporarily retain the uploaded file on {remote_host} (not recommended)",
         value=False,
     )
 
@@ -462,17 +527,14 @@ def main() -> None:
 
     # --- Client setup ---
     client: QuizClient | None = None
-    if settings.anthropic_api_key:
-        try:
-            client = AnthropicClient.from_api_key(
-                settings.anthropic_api_key, settings.model
-            )
-        except Exception as exc:
-            st.error(str(exc))
-            return
-    else:
+    try:
+        client = build_client(settings)
+    except Exception as exc:
+        st.error(str(exc))
+        return
+    if client is None:
         st.info(
-            "No Anthropic API key available. You can still edit existing "
+            f"No {key_label} API key available. You can still edit existing "
             "questions and export, but generation and regeneration are disabled."
         )
 
@@ -481,7 +543,7 @@ def main() -> None:
     button_area = st.container()
     with button_area:
         if client is None:
-            st.caption("Generation disabled: no Anthropic API key available.")
+            st.caption(f"Generation disabled: no {key_label} API key available.")
         generate_clicked = st.button(
             "Generate MCQs", disabled=generate_disabled
         )
@@ -519,7 +581,7 @@ def main() -> None:
         status = st.status("Generation started…", expanded=True)
         file_id: str | None = None
         try:
-            with st.spinner("Uploading PDF to Claude..."):
+            with st.spinner(f"Uploading PDF to {provider_name}..."):
                 file_id = client.upload_pdf(data, uploaded.name)
             with st.spinner("Planning coverage and generating questions..."):
                 if gen_mode == "Figure-grounded":
@@ -586,10 +648,10 @@ def main() -> None:
                 deleted = client.delete_file(file_id)
                 if not deleted:
                     st.warning(
-                        f"Remote file may not have been deleted from Anthropic: {file_id}"
+                        f"Remote file may not have been deleted from {remote_host}: {file_id}"
                     )
             elif file_id and retain_remote:
-                st.info(f"Remote file retained on Anthropic: {file_id}")
+                st.info(f"Remote file retained on {remote_host}: {file_id}")
 
     if st.session_state.get("pdf_hash") != pdf_info.pdf_hash:
         return

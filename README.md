@@ -1,6 +1,6 @@
 # PDF2Anki (`pdf2anki-mcq`)
 
-PDF2Anki is a local Streamlit application that generates Anki multiple-choice question (`.apkg`) decks from PDFs using Anthropic's Claude API. It supports text-only questions as well as figure-grounded cards with cropped PDF images embedded directly into the exported deck.
+PDF2Anki is a local Streamlit application that generates Anki multiple-choice question (`.apkg`) decks from PDFs using Anthropic's Claude API or Google's Gemini API. It supports text-only questions as well as figure-grounded cards with cropped PDF images embedded directly into the exported deck.
 
 ## Features
 
@@ -28,14 +28,24 @@ The **Total questions** slider sets a single global question total across all se
 | 51–100 | 10–20 | 20 | 40 |
 | > 100 | 13–25 | 25 | 50 |
 
-### Claude Model Choice
+### Provider and Model Choice
 
-Choose the Claude model family in the UI before generating:
+Choose the provider (**Claude** or **Gemini**, default **Claude**) and model in the UI before generating:
+
+**Claude models:**
 
 - **Haiku** (`claude-haiku-5-5`) — fastest / cheapest
 - **Sonnet** (`claude-sonnet-5-5`) — balanced default
 - **Opus** (`claude-opus-5-5`) — stronger reasoning
 - **Fable** (`claude-fable-5-1`) — premium top tier
+
+**Gemini models:**
+
+- **Carbon** (`gemini-4-carbon`) — strongest reasoning
+- **Neon** (`gemini-4-neon`) — balanced default
+- **Hydrogen** (`gemini-4-hydrogen`) — fast and efficient
+- **Helium** (`gemini-helium`) — fast, high volume
+- **Flash-Lite** (`gemini-3.5-flash-lite`) — cheapest
 
 ### Review, Editing, and `.apkg` Export
 
@@ -43,7 +53,7 @@ Every generated question has four distinct options (`A`–`D`), one correct answ
 
 - Edit the topic, question stem, options, correct answer, explanation, and source pages
 - For figure-grounded questions, toggle image inclusion, change the image page, adjust the normalized crop rectangle (`x0`, `y0`, `x1`, `y1`) or use the full page, and preview the rendered PNG crop
-- Delete individual questions or regenerate a single question with Claude
+- Delete individual questions or regenerate a single question with the selected model
 - Validate all cards and export a ready-to-import `.apkg` package (built with `genanki`, including embedded PNG crops for figure-grounded cards)
 
 ## Setup and Running from Source
@@ -56,7 +66,7 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-Configure your Anthropic API key via `.env` or the environment (or paste it into the masked input field in the UI):
+Configure your API key(s) via `.env` or the environment (or paste them into the masked input fields in the UI):
 
 ```bash
 cp .env.example .env
@@ -64,7 +74,10 @@ cp .env.example .env
 
 ```dotenv
 ANTHROPIC_API_KEY=sk-ant-...
+GEMINI_API_KEY=...
 ```
+
+For Gemini, `GOOGLE_API_KEY` is also accepted as an environment fallback when `GEMINI_API_KEY` and the UI key field are blank.
 
 Start the Streamlit app:
 
@@ -84,7 +97,7 @@ python -m mypy .
 python -m pytest -q
 ```
 
-The test suite uses a mocked Anthropic client by default. The opt-in live integration test runs only when both `ANTHROPIC_API_KEY` and `RUN_ANTHROPIC_INTEGRATION=1` are set.
+The test suite uses mocked Anthropic and Gemini clients by default. Opt-in live integration tests run only when a key and its switch are both set: `ANTHROPIC_API_KEY` with `RUN_ANTHROPIC_INTEGRATION=1`, or `GEMINI_API_KEY` with `RUN_GEMINI_INTEGRATION=1`.
 
 ## Building the Linux AppImage
 
@@ -100,4 +113,4 @@ The script downloads `appimagetool-x86_64.AppImage` on first run if needed and p
 
 ## Privacy
 
-Do not commit your API key. Remove patient identifiers from clinical PDFs before uploading. Uploaded PDFs are deleted from Anthropic's Files API in a `finally` block after generation unless you explicitly tick the temporary retention checkbox in the UI.
+Do not commit your API keys. Remove patient identifiers from clinical PDFs before uploading. Uploaded PDFs are deleted from the selected provider's Files API (Anthropic or Google) in a `finally` block after generation unless you explicitly tick the temporary retention checkbox in the UI. Gemini Interactions API requests always pass `store=False` so Google does not retain request payloads.
