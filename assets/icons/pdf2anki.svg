@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">PDF2Anki</title>
+  <desc id="desc">Orange study icon with a document and quiz checkmark</desc>
+
+  <defs>
+    <linearGradient id="orange" x1="92" y1="62" x2="426" y2="450" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFB13B"/>
+      <stop offset="0.52" stop-color="#F47A20"/>
+      <stop offset="1" stop-color="#D94B16"/>
+    </linearGradient>
+    <filter id="shadow" x="0" y="0" width="512" height="512" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#6B260C" flood-opacity=".25"/>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="#FFF5E9"/>
+
+  <g filter="url(#shadow)">
+    <path d="M138 72h166l92 92v228c0 27-21 48-48 48H138c-27 0-48-21-48-48V120c0-27 21-48 48-48Z" fill="url(#orange)"/>
+    <path d="M304 72v92h92" fill="#FFD58C"/>
+    <path d="M304 72v92h92" fill="none" stroke="#FFF0D5" stroke-linecap="round" stroke-linejoin="round" stroke-width="18"/>
+
+    <path d="M158 236h136M158 282h110" fill="none" stroke="#FFF6E8" stroke-linecap="round" stroke-width="20"/>
+
+    <circle cx="333" cy="337" r="91" fill="#FFF8EC"/>
+    <path d="m288 338 29 29 61-70" fill="none" stroke="#DE5A18" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/>
+  </g>
+</svg>

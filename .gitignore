@@ -10,3 +10,15 @@ __pycache__/
 .aider.chat.history.md
 .aider.input.history
 .aider.tags.cache.v4/
+
+# Build output
+AppDir/
+build/
+dist/
+*.spec
+*.AppImage
+*.log
+
+# Source PDFs (copyright, patient data) and secrets
+*.pdf
+.streamlit/secrets.toml
