@@ -2,10 +2,28 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Iterator
 
-import pymupdf as fitz
-import pytest
+# Tests must never read or write the real system keyring. Set before keyring
+# picks a backend; tests that need one install an in-memory backend.
+os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"
+
+import keyring  # noqa: E402
+import pymupdf as fitz  # noqa: E402
+import pytest  # noqa: E402
+from keyring.backends import fail  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_real_keyring() -> Iterator[None]:
+    """Start every test with the "no keyring" backend."""
+    previous = keyring.get_keyring()
+    keyring.set_keyring(fail.Keyring())
+    try:
+        yield
+    finally:
+        keyring.set_keyring(previous)
 
 
 def make_sample_pdf(pages: int = 2, encrypt: bool = False) -> bytes:
