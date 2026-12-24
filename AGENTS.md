@@ -6,7 +6,7 @@ Where `spec.md` disagrees with this file, this file wins.
 ## Project
 
 PDF2Anki (`pdf2anki-mcq`) is a local Streamlit app that turns a PDF into an
-Anki multiple-choice deck (`.apkg`) with the Claude API. Typical inputs are
+Anki multiple-choice deck (`.apkg`) with the Claude or Gemini API. Typical inputs are
 pathology textbook chapters and papers with photomicrographs. It is built for
 Linux; v1.0.0 is published on GitHub Releases as an AppImage.
 
@@ -15,16 +15,18 @@ Linux; v1.0.0 is published on GitHub Releases as an AppImage.
 | Path | Role |
 |---|---|
 | `app.py` | Streamlit UI: upload, chapter/chunk choice, question total, mode, editor, export |
-| `src/pdf2anki/config.py` | PDF limits, question caps by page count, Claude model choices |
+| `src/pdf2anki/config.py` | PDF limits, question caps by page count, Claude and Gemini model choices |
 | `src/pdf2anki/schemas.py` | Pydantic models: `MCQ`, `CoveragePlan`, `FigureBundle`, reranker types |
+| `src/pdf2anki/llm_client.py` | `QuizClient` protocol shared by both providers |
 | `src/pdf2anki/anthropic_client.py` | Files API upload and delete, `messages.parse`, prompt caching, retries |
+| `src/pdf2anki/gemini_client.py` | Gemini Files API upload and delete, Interactions API with `store=False`, retries |
 | `src/pdf2anki/prompts.py` | Prompt text |
 | `src/pdf2anki/workflow.py` | Text, figure-grounded and mixed generation; allocation; regeneration |
 | `src/pdf2anki/pdf_media.py` | PyMuPDF: validation, TOC chapters or 25-page chunks, figure bundles, caption matching, crops |
-| `src/pdf2anki/figure_rerank.py` | Claude reranker for figure candidates |
+| `src/pdf2anki/figure_rerank.py` | Model reranker for figure candidates |
 | `src/pdf2anki/validators.py` | Per-question checks |
 | `src/pdf2anki/anki_export.py` | genanki export with embedded images |
-| `tests/` | pytest with a mocked Anthropic client (`conftest.py`) |
+| `tests/` | pytest with a mocked Anthropic client (`conftest.py`) and a mocked Gemini SDK |
 | `build_appimage.sh` | Builds `PDF2Anki-x86_64.AppImage` |
 | `docs/` | Task files for agent sessions |
 | `spec.md` | Original aider build plan (historical) |
@@ -39,9 +41,10 @@ Run from the repo root with the venv active (`source .venv/bin/activate`).
   `python -m ruff check .`, `python -m mypy .`, `python -m pytest -q`
 - Run the app: `streamlit run app.py`, then open http://127.0.0.1:8501
 - Build the AppImage: `./build_appimage.sh` (the output is gitignored)
-- The one live API test runs only when both `ANTHROPIC_API_KEY` and
-  `RUN_ANTHROPIC_INTEGRATION=1` are set. Never set them unless the user asks;
-  live calls cost money.
+- Live API tests run only when a key and its switch are both set:
+  `ANTHROPIC_API_KEY` with `RUN_ANTHROPIC_INTEGRATION=1`, or `GEMINI_API_KEY`
+  with `RUN_GEMINI_INTEGRATION=1`. Never set them unless the user asks; live
+  calls cost money.
 
 ## Product rules (do not break)
 
@@ -61,11 +64,13 @@ Run from the repo root with the venv active (`source .venv/bin/activate`).
    selection from the outline (TOC), or 25-page chunks if there is no outline.
 7. Every question has four distinct options, one correct answer, an
    explanation and at least one source page inside the selected pages.
-8. The uploaded PDF is deleted from Anthropic in a `finally` block unless the
-   user ticks the retain box.
+8. The uploaded PDF is deleted from the provider (Anthropic or Google) in a
+   `finally` block unless the user ticks the retain box. Gemini requests
+   always use `store=False`.
 9. Retry only transient API errors (rate limits, server errors). Never retry
    schema or validation failures blindly.
-10. Never commit secrets. The key comes from `ANTHROPIC_API_KEY` or `.env`.
+10. Never commit secrets. Keys come from the key fields, `ANTHROPIC_API_KEY`,
+    `GEMINI_API_KEY`, `GOOGLE_API_KEY` or `.env`.
 
 ## Question style
 
@@ -83,14 +88,14 @@ questions, such as who first described something or when.
   first. Never commit `AppDir/`, `build/`, `dist/`, `*.AppImage`, `.venv/`,
   `.env`, `*.apkg` or PDFs.
 - Before each commit, run
-  `git diff --cached | grep -cE "sk-ant-[A-Za-z0-9_-]{20,}"`. If the count is
-  not 0, a real key is staged: unstage and stop.
+  `git diff --cached | grep -cE "sk-ant-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}"`.
+  If the count is not 0, a real key is staged: unstage and stop.
 - Don't push, tag, publish releases or rewrite history; the user does that.
 - Don't edit this file unless the task says so.
 - Report what you ran, what passed and what you could not test. Don't call
   figure grounding correct unless you compared the image with the PDF page.
-  Prompt caching works only if `cache_read_input_tokens` is above 0 on a
-  repeated call.
+  Prompt caching works only if `cache_read_input_tokens` (Claude) or
+  `total_cached_tokens` (Gemini) is above 0 on a repeated call.
 - If a rule here blocks the task, stop and ask rather than work around it.
 
 ## Known issues (2026-12-24)
@@ -104,13 +109,16 @@ questions, such as who first described something or when.
   AppImage until it is rebuilt. Fixing this is a separate task.
 - The v1.0.0 tag (12d0b7d) is older than the `app.py` the AppImage was built
   from. Tag future releases from the commit that was built.
-- Prompt-cache usage is logged at INFO on the `pdf2anki.anthropic` logger,
-  which nothing configures, so it does not show in the terminal yet.
+- Prompt-cache usage is logged at INFO on the `pdf2anki.anthropic` and
+  `pdf2anki.gemini` loggers, which nothing configures, so it does not show in
+  the terminal yet.
 - Not yet tested on real PDFs: figure-grounded output, the mixed split, model
   choice, caching. Planned set: small PDF with captioned figures, long PDF with
   TOC, long PDF without TOC, PDF with few or no figures, scanned PDF.
 - Planned: a per-run usage summary (model, API calls, input, cache-write,
   cache-read and output tokens, estimated cost).
+- Gemini support was built from the SDK and mocked tests only; it has not run
+  against the live API.
 
 ## Packaging notes
 
