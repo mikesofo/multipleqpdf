@@ -16,6 +16,7 @@ Linux; v1.0.0 is published on GitHub Releases as an AppImage.
 |---|---|
 | `app.py` | Streamlit UI: upload, chapter/chunk choice, question total, mode, editor, export |
 | `src/pdf2anki/config.py` | PDF limits, question caps by page count, Claude and Gemini model choices |
+| `src/pdf2anki/key_store.py` | Optional key storage in the system keyring; never writes files |
 | `src/pdf2anki/schemas.py` | Pydantic models: `MCQ`, `CoveragePlan`, `FigureBundle`, reranker types |
 | `src/pdf2anki/llm_client.py` | `QuizClient` protocol shared by both providers |
 | `src/pdf2anki/anthropic_client.py` | Files API upload and delete, `messages.parse`, prompt caching, retries |
@@ -69,8 +70,10 @@ Run from the repo root with the venv active (`source .venv/bin/activate`).
    always use `store=False`.
 9. Retry only transient API errors (rate limits, server errors). Never retry
    schema or validation failures blindly.
-10. Never commit secrets. Keys come from the key fields, `ANTHROPIC_API_KEY`,
-    `GEMINI_API_KEY`, `GOOGLE_API_KEY` or `.env`.
+10. Never commit secrets. Keys come from the key fields, the environment
+    (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`) or `.env`, or the
+    system keyring after the user clicks Remember. Never write a key to a file,
+    a log, an error message or a widget value.
 
 ## Question style
 
@@ -92,6 +95,10 @@ questions, such as who first described something or when.
   If the count is not 0, a real key is staged: unstage and stop.
 - Don't push, tag, publish releases or rewrite history; the user does that.
 - Don't edit this file unless the task says so.
+- Tests never touch the real keyring: `tests/conftest.py` forces the fail
+  backend, and tests that need a keyring install the in-memory one from
+  `tests/test_key_store.py`. Outside tests, only
+  `python -m keyring --list-backends` is allowed, to report the backend.
 - Report what you ran, what passed and what you could not test. Don't call
   figure grounding correct unless you compared the image with the PDF page.
   Prompt caching works only if `cache_read_input_tokens` (Claude) or

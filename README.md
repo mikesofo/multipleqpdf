@@ -79,6 +79,25 @@ GEMINI_API_KEY=...
 
 For Gemini, `GOOGLE_API_KEY` is also accepted as an environment fallback when `GEMINI_API_KEY` and the UI key field are blank.
 
+### Remembering keys
+
+Under each API key field, **Remember this key** saves the typed key in your desktop's keyring, and **Forget saved key** removes it. A key is used in this order: the typed field, then the environment (`.env` counts as environment), then the remembered key.
+
+Keys are stored in the system keyring: KWallet through its Secret Service daemon (`ksecretd`) on KDE Plasma 6, GNOME Keyring on GNOME, or any other Secret Service provider such as KeePassXC. Your desktop may ask you to unlock the wallet when a key is read or saved. Keys are never written to files, logs or widget values by the app.
+
+To check which keyring backend is in use:
+
+```bash
+python -m keyring --list-backends
+```
+
+To remove a key outside the app, use the desktop's wallet manager or:
+
+```bash
+python -m keyring del pdf2anki anthropic_api_key
+python -m keyring del pdf2anki gemini_api_key
+```
+
 Start the Streamlit app:
 
 ```bash
