@@ -1,5 +1,7 @@
-- name: anthropic/claude-opus-4-8
-  use_temperature: false
+- name: anthropic/claude-opus-5-5
+  edit_format: architect
+  use_repo_map: true
+  send_undo_reply: true
 
 - name: anthropic/claude-haiku-4-5
   use_temperature: false

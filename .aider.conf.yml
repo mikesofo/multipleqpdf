@@ -1,4 +1,4 @@
-model: anthropic/claude-opus-4-8
+model: anthropic/claude-opus-5-5
 architect: true
 
 editor-model: gemini/gemini-4-argon
@@ -6,12 +6,13 @@ editor-edit-format: editor-diff
 
 weak-model: anthropic/claude-haiku-4-5
 
-map-tokens: 2048
+map-tokens: 4096
 gitignore: false
 model-settings-file: .aider.model.settings.yml
 
+
 alias:
-  - "architect:anthropic/claude-opus-4-8"
+  - "architect:anthropic/claude-opus-5-5"
   - "programmer:gemini/gemini-4-argon"
   - "grunt:deepseek/deepseek-v4-flash"
   - "reviewer:openai/gpt-5.6"
