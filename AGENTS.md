@@ -124,8 +124,9 @@ questions, such as who first described something or when.
   TOC, long PDF without TOC, PDF with few or no figures, scanned PDF.
 - Planned: a per-run usage summary (model, API calls, input, cache-write,
   cache-read and output tokens, estimated cost).
-- Gemini support was built from the SDK and mocked tests only; it has not run
-  against the live API.
+- The live Gemini test passed on 2026-12-24 (one-page text PDF,
+  `gemini-3.5-flash-lite`: upload, generation, delete). Figure-grounded output,
+  reranking and the other Gemini models have not run live.
 
 ## Packaging notes
 
