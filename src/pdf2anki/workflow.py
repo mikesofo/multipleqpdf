@@ -6,8 +6,8 @@ import hashlib
 import random
 from dataclasses import dataclass, field
 
-from .anthropic_client import AnthropicClient
 from .config import MAX_QUESTIONS, QUESTIONS_PER_BATCH
+from .llm_client import QuizClient
 from .pdf_media import extract_figure_bundles
 from .schemas import MCQ, CoveragePlan, FigureBundle
 from .validators import ValidationResult, filter_valid_mcqs, validate_mcq
@@ -105,7 +105,7 @@ def distribute_total(total: int, weights: list[float]) -> list[int]:
 
 
 def generate_deck(
-    client: AnthropicClient,
+    client: QuizClient,
     file_id: str,
     page_count: int,
     max_questions: int,
@@ -212,7 +212,7 @@ def split_mixed_counts(
 
 
 def generate_mixed_deck(
-    client: AnthropicClient,
+    client: QuizClient,
     file_id: str,
     pdf_bytes: bytes,
     page_count: int,
@@ -296,7 +296,7 @@ def generate_mixed_deck(
 
 
 def generate_figure_grounded_deck(
-    client: AnthropicClient,
+    client: QuizClient,
     file_id: str,
     pdf_bytes: bytes,
     page_count: int,
@@ -397,7 +397,7 @@ def generate_figure_grounded_deck(
 
 
 def regenerate_single_mcq(
-    client: AnthropicClient,
+    client: QuizClient,
     pdf_bytes: bytes,
     pdf_name: str,
     topic: str,
@@ -421,7 +421,7 @@ def regenerate_single_mcq(
             client.delete_file(file_id)
 
     if not batch.questions:
-        raise RuntimeError("Claude returned no replacement question.")
+        raise RuntimeError("The model returned no replacement question.")
 
     mcq = batch.questions[0]
     mcq.id = question_id

@@ -1,4 +1,4 @@
-"""Claude-backed structured reranking over deterministic figure candidates."""
+"""Model-backed structured reranking over deterministic figure candidates."""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def rerank_select_crop(
     min_confidence: int = DEFAULT_MIN_CONFIDENCE,
     margin: float = 0.03,
 ) -> ImageCrop | None:
-    """Use Claude to rerank candidates and return the selected crop, or None.
+    """Use the model to rerank candidates and return the selected crop, or None.
 
     Figure-number matches outrank semantic picks. Returns None when the client
     fails, no candidate is kept, or confidence is below ``min_confidence``.

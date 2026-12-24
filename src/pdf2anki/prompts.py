@@ -1,4 +1,4 @@
-"""Prompt builders for the two-pass Claude pipeline."""
+"""Prompt builders for the two-pass model pipeline."""
 
 from __future__ import annotations
 

@@ -96,7 +96,7 @@ class FigureCandidate(BaseModel):
 
 
 class FigureRerankItem(BaseModel):
-    """Per-candidate structured judgment from Claude."""
+    """Per-candidate structured judgment from the model."""
 
     candidate_id: str
     figure_number_match: bool = False

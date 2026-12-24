@@ -19,6 +19,7 @@ from pdf2anki.config import (
     model_id_for_choice,
     recommended_range_for_pages,
 )
+from pdf2anki.llm_client import QuizClient
 from pdf2anki.pdf_media import (
     PDFValidationError,
     extract_figure_bundles,
@@ -71,7 +72,7 @@ def _autoselect_images(
     mcqs: list[MCQ],
     pdf_bytes: bytes,
     page_count: int,
-    client: AnthropicClient | None = None,
+    client: QuizClient | None = None,
     promote: bool = True,
 ) -> None:
     """Seed image widget state and optionally promote figure-grounded images.
@@ -121,7 +122,7 @@ def _autoselect_images(
 def _render_editor(
     pdf_bytes: bytes,
     page_count: int,
-    client: AnthropicClient | None,
+    client: QuizClient | None,
     pdf_name: str,
 ) -> bool:
     """Render editable MCQ cards in session state and return True if all are valid."""
@@ -460,7 +461,7 @@ def main() -> None:
         st.session_state["mixed_figure_pct"] = figure_pct
 
     # --- Client setup ---
-    client: AnthropicClient | None = None
+    client: QuizClient | None = None
     if settings.anthropic_api_key:
         try:
             client = AnthropicClient.from_api_key(

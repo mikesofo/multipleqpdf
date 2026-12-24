@@ -897,7 +897,7 @@ def select_image_crop(
     """Pick an image crop for a page using a ranked, grounded strategy.
 
     Ranking order (first match wins):
-      0. Claude structured reranker over deterministic candidates (if ``client``).
+      0. Structured reranker via the model over deterministic candidates (if ``client``).
       1. Explicit figure-number reference (in ``source_text``/``extra_text``).
       2. Figure-caption similarity to the question/support text.
       3. Nearby paragraph/anchor-text proximity.
@@ -908,7 +908,7 @@ def select_image_crop(
     """
     combined = f"{extra_text} {source_text}".strip()
 
-    # Tier 0: Claude structured reranker over a small deterministic candidate set.
+    # Tier 0: structured reranker via the model over a small deterministic candidate set.
     if client is not None:
         try:
             from .figure_rerank import rerank_select_crop
