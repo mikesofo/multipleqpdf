@@ -1,109 +1,134 @@
 #!/usr/bin/env bash
+# Build a self-contained PDF2Anki-x86_64.AppImage: it bundles its own Python and
+# all dependencies, and uses nothing from .venv or this folder at run time.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_NAME="PDF2Anki"
-APPDIR="$ROOT/AppDir"
-APPIMAGE_OUT="$ROOT/${APP_NAME}-x86_64.AppImage"
-APPIMAGETOOL="$ROOT/appimagetool-x86_64.AppImage"
-ICON_SRC="$ROOT/assets/icons/pdf2anki.svg"
+WORK="$ROOT/build/appimage"
+APPDIR="$WORK/AppDir"
+CACHE="$WORK/cache"
+OUT="$ROOT/PDF2Anki-x86_64.AppImage"
+ICON="$ROOT/assets/icons/pdf2anki.svg"
 
-echo "==> Checking requirements"
-[[ -d "$ROOT/.venv" ]] || { echo "ERROR: Missing virtual environment: $ROOT/.venv"; exit 1; }
-[[ -f "$ROOT/app.py" ]] || { echo "ERROR: Missing app.py: $ROOT/app.py"; exit 1; }
-[[ -f "$ICON_SRC" ]] || { echo "ERROR: Missing icon: $ICON_SRC"; exit 1; }
+PY_URL="https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+PY_SHA="482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad"
+TOOL_URL="https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
+TOOL_SHA="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
 
-echo "==> Cleaning previous build"
-rm -rf "$APPDIR" "$APPIMAGE_OUT"
-
-echo "==> Creating AppDir layout"
-mkdir -p "$APPDIR/usr/bin"
-mkdir -p "$APPDIR/usr/share/applications"
-mkdir -p "$APPDIR/usr/share/icons/hicolor/scalable/apps"
-mkdir -p "$APPDIR/opt/$APP_NAME"
-
-echo "==> Copying application files"
-cp "$ROOT/app.py" "$APPDIR/opt/$APP_NAME/app.py"
-cp -a "$ROOT/.venv" "$APPDIR/opt/$APP_NAME/.venv"
-
-cat > "$APPDIR/opt/$APP_NAME/run.sh" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-
-APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "$APP_ROOT/.venv/bin/activate"
-
-export STREAMLIT_SERVER_HEADLESS=true
-export STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
-
-python -m streamlit run "$APP_ROOT/app.py" \
-  --server.headless true \
-  --server.port 8501 \
-  --browser.gatherUsageStats false &
-STREAMLIT_PID=$!
-
-for _ in $(seq 1 60); do
-  if python - <<'PY'
-import socket
-s = socket.socket()
-s.settimeout(0.2)
-try:
-    s.connect(("127.0.0.1", 8501))
-    raise SystemExit(0)
-except OSError:
-    raise SystemExit(1)
-finally:
-    s.close()
-PY
-  then
-    xdg-open "http://localhost:8501" >/dev/null 2>&1 || true
-    break
+fetch() { # url sha256 destination
+  if ! echo "$2  $3" | sha256sum -c --status >/dev/null 2>&1; then
+    curl -fL --retry 3 -o "$3" "$1"
+    echo "$2  $3" | sha256sum -c --status || { echo "ERROR: checksum mismatch: $3"; exit 1; }
   fi
-  sleep 0.5
+}
+
+[[ -f "$ROOT/app.py" && -f "$ICON" ]] || { echo "ERROR: run this from the repository"; exit 1; }
+for tool in curl sha256sum file; do
+  command -v "$tool" >/dev/null || { echo "ERROR: please install '$tool'"; exit 1; }
 done
+mkdir -p "$CACHE"
+rm -rf "$APPDIR" "$OUT"
+mkdir -p "$APPDIR/opt/PDF2Anki"
 
-wait "$STREAMLIT_PID"
-EOF
+echo "==> Bundling Python"
+fetch "$PY_URL" "$PY_SHA" "$CACHE/python.tar.gz"
+tar -xzf "$CACHE/python.tar.gz" -C "$APPDIR/opt/PDF2Anki"   # creates python/
+PY="$APPDIR/opt/PDF2Anki/python/bin/python3"
 
-chmod +x "$APPDIR/opt/$APP_NAME/run.sh"
+echo "==> Installing the app and its dependencies"
+"$PY" -I -m pip install --quiet --disable-pip-version-check "$ROOT"
+cp "$ROOT/app.py" "$APPDIR/opt/PDF2Anki/app.py"
+
+cat > "$APPDIR/opt/PDF2Anki/launch.py" <<'PY'
+"""Start Streamlit on this computer only, on a free port, and open the browser."""
+
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Optional keys file. Variables already set in the environment win.
+config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+load_dotenv(config_home / "pdf2anki" / ".env")
+
+
+def free_port() -> int:
+    for port in range(8501, 8521):
+        with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    raise SystemExit("No free port between 8501 and 8520.")
+
+
+def open_browser(port: int) -> None:
+    for _ in range(120):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                break
+        except OSError:
+            time.sleep(0.5)
+    else:
+        return
+    subprocess.run(["xdg-open", f"http://127.0.0.1:{port}"], check=False)
+
+
+port = free_port()
+print(f"PDF2Anki: http://127.0.0.1:{port}  (Ctrl+C to stop)", flush=True)
+if not os.environ.get("PDF2ANKI_NO_BROWSER"):
+    threading.Thread(target=open_browser, args=(port,), daemon=True).start()
+
+from streamlit.web.cli import main  # noqa: E402
+
+sys.argv = [
+    "streamlit",
+    "run",
+    str(Path(__file__).with_name("app.py")),
+    "--global.developmentMode=false",
+    "--server.headless=true",
+    "--server.address=127.0.0.1",
+    f"--server.port={port}",
+    "--server.fileWatcherType=none",
+    "--browser.gatherUsageStats=false",
+]
+sys.exit(main())
+PY
 
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/usr/bin/env bash
-set -euo pipefail
-
-HERE="$(cd "$(dirname "$0")" && pwd)"
-exec "$HERE/opt/PDF2Anki/run.sh" "$@"
+HERE="$(dirname "$(readlink -f "$0")")"
+# -I ignores PYTHONPATH, PYTHONHOME and packages installed in your home folder.
+exec "$HERE/opt/PDF2Anki/python/bin/python3" -I "$HERE/opt/PDF2Anki/launch.py" "$@"
 EOF
-
 chmod +x "$APPDIR/AppRun"
 
-cat > "$APPDIR/${APP_NAME}.desktop" <<EOF
+cat > "$APPDIR/PDF2Anki.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=PDF2Anki
 Comment=Generate MCQs from PDF files
 Exec=PDF2Anki
 Icon=PDF2Anki
-Categories=Office;Education;Utility;
+Categories=Education;
 Terminal=true
 EOF
+cp "$ICON" "$APPDIR/PDF2Anki.svg"
+ln -s PDF2Anki.svg "$APPDIR/.DirIcon"
 
-cp "$APPDIR/${APP_NAME}.desktop" "$APPDIR/usr/share/applications/${APP_NAME}.desktop"
-cp "$ICON_SRC" "$APPDIR/${APP_NAME}.svg"
-cp "$ICON_SRC" "$APPDIR/usr/share/icons/hicolor/scalable/apps/${APP_NAME}.svg"
-ln -sf "${APP_NAME}.svg" "$APPDIR/.DirIcon"
+echo "==> Checking the bundle"
+"$PY" -I -c "import anthropic, google.genai, genanki, keyring, pymupdf, secretstorage, streamlit, pdf2anki.gemini_client, pdf2anki.key_store"
 
-echo "==> Fetching appimagetool if needed"
-if [[ ! -f "$APPIMAGETOOL" ]]; then
-  curl -L \
-    -o "$APPIMAGETOOL" \
-    https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
-fi
+echo "==> Building the AppImage"
+fetch "$TOOL_URL" "$TOOL_SHA" "$CACHE/appimagetool"
+chmod +x "$CACHE/appimagetool"
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$CACHE/appimagetool" "$APPDIR" "$OUT"
 
-chmod +x "$APPIMAGETOOL"
-
-echo "==> Building AppImage"
-ARCH=x86_64 "$APPIMAGETOOL" "$APPDIR" "$APPIMAGE_OUT"
-
-echo "==> Build complete"
-echo "$APPIMAGE_OUT"
+echo "==> Done: $OUT"

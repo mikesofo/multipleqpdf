@@ -120,15 +120,17 @@ The test suite uses mocked Anthropic and Gemini clients by default. Opt-in live 
 
 ## Building the Linux AppImage
 
-With `.venv` set up in the repository root, build `PDF2Anki-x86_64.AppImage` with:
+Build `PDF2Anki-x86_64.AppImage` from the repository root:
 
 ```bash
 ./build_appimage.sh
 ```
 
-The script downloads `appimagetool-x86_64.AppImage` on first run if needed and packages `app.py`, `.venv`, and a headless Streamlit launcher into `PDF2Anki-x86_64.AppImage`.
+It needs `curl`, `sha256sum`, `file` and an internet connection. It downloads a pinned, checksum-verified Python and `appimagetool`, installs the app and its dependencies into the bundle, and uses nothing from `.venv`. The result is for x86_64 Linux and does not depend on the build folder. Rebuild it after changing the code.
 
-**Known limitation (v1.0.0):** The v1.0.0 AppImage is not self-contained. It copies the local `.venv` directly, retaining the build machine's Python interpreter symlink and absolute virtual environment/editable-install paths, so it depends on the build machine's Python environment and does not yet run on other computers.
+The AppImage serves only this computer (`127.0.0.1`), on the first free port from 8501 to 8520. It does not read the repository's `.env`; it uses environment variables, `~/.config/pdf2anki/.env` or keys remembered in the system keyring.
+
+The older v1.0.0 release is not self-contained and runs only on the machine that built it.
 
 ## Privacy
 

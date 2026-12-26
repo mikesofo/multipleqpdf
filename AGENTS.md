@@ -107,13 +107,8 @@ questions, such as who first described something or when.
 
 ## Known issues (2026-12-24)
 
-- The AppImage is not self-contained. Its bundled `.venv` keeps the build
-  machine's absolute paths: `bin/activate` sets `VIRTUAL_ENV` to the dev
-  folder's `.venv`, the editable-install `.pth` points at the dev folder's
-  `src/`, and `python` links to the system `/usr/bin/python` (3.14). So it runs
-  the dev folder's venv and live `src/` with its own frozen copy of `app.py`.
-  It fails on other computers, and changes to `src/` can break the installed
-  AppImage until it is rebuilt. Fixing this is a separate task.
+- The published v1.0.0 AppImage runs only on the machine that built it.
+  `build_appimage.sh` now makes a self-contained one; no release has it yet.
 - The v1.0.0 tag (12d0b7d) is older than the `app.py` the AppImage was built
   from. Tag future releases from the commit that was built.
 - Prompt-cache usage is logged at INFO on the `pdf2anki.anthropic` and
@@ -131,6 +126,8 @@ questions, such as who first described something or when.
 ## Packaging notes
 
 - PyInstaller was dropped: the frozen executable cannot run `-m streamlit`.
-  The AppImage wraps a venv and a `run.sh` launcher instead.
-- `run.sh` starts Streamlit headless on port 8501, waits until the port
-  answers, then opens the browser with `xdg-open`.
+- `build_appimage.sh` bundles a pinned standalone CPython and a non-editable
+  install; work files go in `build/appimage/`.
+- Its `launch.py` loads `~/.config/pdf2anki/.env`, binds Streamlit to
+  127.0.0.1 on a free port from 8501, and opens the browser with `xdg-open`.
+  `PDF2ANKI_NO_BROWSER=1` skips the browser.
