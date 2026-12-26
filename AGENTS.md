@@ -8,7 +8,7 @@ Where `spec.md` disagrees with this file, this file wins.
 PDF2Anki (`pdf2anki-mcq`) is a local Streamlit app that turns a PDF into an
 Anki multiple-choice deck (`.apkg`) with the Claude or Gemini API. Typical inputs are
 pathology textbook chapters and papers with photomicrographs. It is built for
-Linux; v1.0.0 is published on GitHub Releases as an AppImage.
+Linux; v1.1.0 is published on GitHub Releases as an AppImage.
 
 ## Layout
 
@@ -107,10 +107,8 @@ questions, such as who first described something or when.
 
 ## Known issues (2026-12-24)
 
-- The published v1.0.0 AppImage runs only on the machine that built it.
-  `build_appimage.sh` now makes a self-contained one; no release has it yet.
-- The v1.0.0 tag (12d0b7d) is older than the `app.py` the AppImage was built
-  from. Tag future releases from the commit that was built.
+- Release tags must point at the commit the AppImage was built from.
+  The old v1.0.0 tag and AppImage do not meet this; use v1.1.0 or later.
 - Prompt-cache usage is logged at INFO on the `pdf2anki.anthropic` and
   `pdf2anki.gemini` loggers, which nothing configures, so it does not show in
   the terminal yet.
